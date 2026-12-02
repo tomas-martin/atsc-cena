@@ -555,6 +555,7 @@ export default function AdminPage({
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [prizeInput, setPrizeInput] = useState('')
   const [selectedAdminPrizeId, setSelectedAdminPrizeId] = useState<string | null>(null)
+  const [projectorSyncStatus, setProjectorSyncStatus] = useState<'idle' | 'syncing' | 'ok' | 'error'>('idle')
   const lastDrawCommandRef = useRef<RemoteRaffleControl['drawCommand']>(null)
   const lastClearWinnerIdRef = useRef<string | null>(null)
   const [isRolling, setIsRolling] = useState(false)
@@ -767,10 +768,11 @@ export default function AdminPage({
     const control = buildCurrentRemoteControl()
     saveRemoteControl(control)
     if (supabaseRaffleHydratedRef.current) {
+      setProjectorSyncStatus('syncing')
       void saveRaffleStateToSupabase({
         activePrizeId: selectedAdminPrizeId,
         remoteControl: control,
-      })
+      }).then(ok => setProjectorSyncStatus(ok ? 'ok' : 'error'))
     }
   }, [selectedRaffleCategories, raffleRoleFilter, raffleFilter, excludePreviousWinners, selectedAdminPrizeId, prizeInput])
 
@@ -1046,7 +1048,7 @@ export default function AdminPage({
       activePrizeObj?.title ||
       `Premio #${winnersHistory.length + 1}`
 
-    // Enviar orden de sorteo inmediato al Proyector (/sorteo)
+    // Enviar orden de sorteo inmediato al Proyector (/sorteo) (payload liviano sin base64)
     const cmd: RemoteRaffleControl['drawCommand'] = {
       commandId: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
       timestamp: Date.now(),
@@ -1058,13 +1060,15 @@ export default function AdminPage({
       winnerIsPhysical: winnerCandidate.isPhysical,
       prizeId: activePrizeObj?.id,
       prizeName: resolvedPrizeName,
-      prizeImageUrl: activePrizeObj?.imageUrl,
       categoryName: winnerCandidate.isPhysical ? 'Talonario Físico' : (winnerCandidate.category || 'Sin Categoría'),
     }
     lastDrawCommandRef.current = cmd
     const controlWithCmd = buildCurrentRemoteControl({ drawCommand: cmd })
     saveRemoteControl(controlWithCmd)
-    void saveRaffleStateToSupabase({ remoteControl: controlWithCmd })
+    setProjectorSyncStatus('syncing')
+    void saveRaffleStateToSupabase({ remoteControl: controlWithCmd }).then(ok =>
+      setProjectorSyncStatus(ok ? 'ok' : 'error')
+    )
 
     let currentStep = 0
     const totalSteps = 28
@@ -3583,6 +3587,16 @@ export default function AdminPage({
                 </button>
               )}
             </div>
+
+            {projectorSyncStatus !== 'idle' && (
+              <div style={{ textAlign: 'center', marginTop: '8px', fontSize: '12px', fontWeight: 700, color: projectorSyncStatus === 'ok' ? '#10b981' : projectorSyncStatus === 'error' ? '#ef4444' : '#fbbf24' }}>
+                {projectorSyncStatus === 'syncing'
+                  ? '⏳ Enviando al proyector...'
+                  : projectorSyncStatus === 'ok'
+                  ? '🟢 Sincronizado con el proyector (/sorteo)'
+                  : '🔴 Error al sincronizar con Supabase'}
+              </div>
+            )}
 
             <div className="sorteo-pool-count">
               {eligibleParticipants.length > 0 ? (

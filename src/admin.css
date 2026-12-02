@@ -3087,8 +3087,33 @@ input[type="number"] {
 }
 
 @media (max-width: 640px) {
+  .sorteo-section {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .sorteo-hero-card {
+    padding: 18px 14px;
+  }
+  .sorteo-filters-panel {
+    padding: 12px;
+  }
+  .sorteo-role-pills {
+    flex-wrap: wrap;
+  }
+  .sorteo-role-pill {
+    min-width: calc(50% - 4px);
+    white-space: normal;
+    padding: 8px 6px;
+  }
+  .sorteo-filter-toggle {
+    flex-wrap: wrap;
+  }
+  .sorteo-prize-input-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
   .sorteo-digital-number {
-    font-size: 64px;
+    font-size: 52px;
   }
   .winner-details-grid {
     grid-template-columns: 1fr;

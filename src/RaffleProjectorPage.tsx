@@ -674,32 +674,9 @@ export default function RaffleProjectorPage({
         </section>
       )}
 
-      {/* Escenario Principal (optimizado para proyector cuadrado y grande) */}
+      {/* Escenario Principal (sorteo arriba, premio debajo) */}
       <main className="projector-main">
-        {/* Banner superior del Premio en Juego */}
-        <section className="proj-prize-banner">
-          <div className="proj-prize-image-frame">
-            {!customPrizeName.trim() && activePrize?.imageUrl ? (
-              <img src={activePrize.imageUrl} alt={activePrize.title} />
-            ) : (
-              <div className="proj-prize-placeholder">
-                <Trophy size={64} />
-              </div>
-            )}
-          </div>
-
-          <div className="proj-prize-info">
-            <span className="proj-prize-tag">
-              <Gift size={14} /> Premio en Juego
-            </span>
-            <h2 className="proj-prize-title">{displayPrizeTitle}</h2>
-            {!customPrizeName.trim() && activePrize?.description && (
-              <p className="proj-prize-desc">{activePrize.description}</p>
-            )}
-          </div>
-        </section>
-
-        {/* Arena Central Gigante */}
+        {/* Arena Central Gigante (ARRIBA) */}
         <section
           className={`proj-arena-card ${isRolling ? 'is-rolling' : ''} ${currentWinner && !isRolling ? 'has-winner' : ''}`}
         >
@@ -778,6 +755,29 @@ export default function RaffleProjectorPage({
                   </span>
                 )}
               </>
+            )}
+          </div>
+        </section>
+
+        {/* Banner del Premio en Juego (DEBAJO) */}
+        <section className="proj-prize-banner">
+          <div className="proj-prize-image-frame">
+            {!customPrizeName.trim() && activePrize?.imageUrl ? (
+              <img src={activePrize.imageUrl} alt={activePrize.title} />
+            ) : (
+              <div className="proj-prize-placeholder">
+                <Trophy size={64} />
+              </div>
+            )}
+          </div>
+
+          <div className="proj-prize-info">
+            <span className="proj-prize-tag">
+              <Gift size={14} /> Premio en Juego
+            </span>
+            <h2 className="proj-prize-title">{displayPrizeTitle}</h2>
+            {!customPrizeName.trim() && activePrize?.description && (
+              <p className="proj-prize-desc">{activePrize.description}</p>
             )}
           </div>
         </section>
