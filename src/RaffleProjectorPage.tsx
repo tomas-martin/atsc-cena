@@ -30,6 +30,7 @@ import {
   loadRemoteControl,
   fetchPrizesFromSupabase,
   fetchRaffleStateFromSupabase,
+  fetchRemoteControlTickFromSupabase,
   buildTicketNumberMap,
   buildRaffleParticipants,
   filterRaffleParticipants,
@@ -96,6 +97,7 @@ export default function RaffleProjectorPage({
   const executedCommandIdRef = useRef<string | null>(loadRemoteControl().drawCommand?.commandId || null)
   const lastClearWinnerIdRef = useRef<string | null>(loadRemoteControl().clearWinnerId || null)
   const hasHydratedRemoteOnceRef = useRef<boolean>(false)
+  const lastRemoteUpdatedAtRef = useRef<string | null>(null)
 
   // Verificar sesión Supabase si no hay localStorage
   useEffect(() => {
@@ -265,8 +267,8 @@ export default function RaffleProjectorPage({
     }
   }
 
-  // Polling rápido (cada 1.5s) para recibir órdenes y cambios de filtros en tiempo real desde el celular
-  async function pollRemoteState() {
+  // Carga inicial completa de premios y estado
+  async function loadFullRemoteState() {
     if (!supabase) return
     const [remotePrizes, remoteState] = await Promise.all([
       fetchPrizesFromSupabase(),
@@ -293,17 +295,39 @@ export default function RaffleProjectorPage({
     }
   }
 
+  // Polling ultra-liviano (cada 2.5s): solo consulta updated_at + remote_control (~200 bytes)
+  // y únicamente descarga premios/historial cuando hubo un cambio real.
+  async function pollRemoteState() {
+    if (!supabase) return
+    const tick = await fetchRemoteControlTickFromSupabase()
+    if (!tick) return
+
+    if (tick.updatedAt && tick.updatedAt === lastRemoteUpdatedAtRef.current) {
+      return
+    }
+    lastRemoteUpdatedAtRef.current = tick.updatedAt
+
+    if (tick.remoteControl) {
+      applyRemoteControl(tick.remoteControl)
+    } else if (tick.activePrizeId !== undefined) {
+      setSelectedPrizeId(tick.activePrizeId)
+    }
+
+    // Solo traer el resto si hubo un cambio real en Supabase
+    void loadFullRemoteState()
+  }
+
   useEffect(() => {
     if (!signedIn) return
     void loadTicketsAndOrders()
-    void pollRemoteState()
+    void loadFullRemoteState()
 
     const fastInterval = setInterval(() => {
       void pollRemoteState()
-    }, 1500)
+    }, 2500)
     const slowInterval = setInterval(() => {
       void loadTicketsAndOrders()
-    }, 12000)
+    }, 30000)
 
     return () => {
       clearInterval(fastInterval)

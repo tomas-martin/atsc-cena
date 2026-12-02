@@ -765,17 +765,19 @@ export default function AdminPage({
     ...overrides,
   })
 
-  // Sincronizar filtros y premio activo hacia el proyector (/sorteo) en tiempo real
+  // Sincronizar filtros y premio activo hacia el proyector (/sorteo) con debounce para no saturar Supabase
   useEffect(() => {
     const control = buildCurrentRemoteControl()
     saveRemoteControl(control)
-    if (supabaseRaffleHydratedRef.current) {
+    if (!supabaseRaffleHydratedRef.current) return
+    const timer = setTimeout(() => {
       setProjectorSyncStatus('syncing')
       void saveRaffleStateToSupabase({
         activePrizeId: selectedAdminPrizeId,
         remoteControl: control,
       }).then(ok => setProjectorSyncStatus(ok ? 'ok' : 'error'))
-    }
+    }, 350)
+    return () => clearTimeout(timer)
   }, [selectedRaffleCategories, raffleRoleFilter, raffleFilter, excludePreviousWinners, selectedAdminPrizeId, prizeInput])
 
   const handleToggleAdminRaffleCat = (cat: string) => {

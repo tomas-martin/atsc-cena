@@ -602,6 +602,32 @@ export async function deletePrizeFromSupabase(id: string): Promise<boolean> {
   }
 }
 
+export async function fetchRemoteControlTickFromSupabase(): Promise<{
+  updatedAt: string | null
+  activePrizeId: string | null
+  remoteControl: RemoteRaffleControl | null
+} | null> {
+  if (!supabase) return null
+  try {
+    const { data, error } = await supabase
+      .from('raffle_state')
+      .select('updated_at, active_prize_id, remote_control')
+      .eq('id', 'default')
+      .maybeSingle()
+    if (error || !data) return null
+    return {
+      updatedAt: data.updated_at || null,
+      activePrizeId: data.active_prize_id ?? null,
+      remoteControl:
+        data.remote_control && typeof data.remote_control === 'object'
+          ? { ...DEFAULT_REMOTE_CONTROL, ...data.remote_control }
+          : null,
+    }
+  } catch {
+    return null
+  }
+}
+
 export async function fetchRaffleStateFromSupabase(): Promise<{
   physicalConfig?: PhysicalRaffleConfig
   winnersHistory?: WinnerRecord[]
