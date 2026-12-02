@@ -14,6 +14,7 @@ import { sendTicketsEmail } from './lib/email'
 import {
   type RafflePrize,
   type RaffleRoleFilter,
+  type RemoteRaffleControl,
   RAFFLE_CHANNEL_NAME,
   STORAGE_KEYS,
   loadPrizes,
@@ -21,6 +22,7 @@ import {
   savePhysicalConfig,
   saveWinnersHistory,
   saveActivePrizeId,
+  saveRemoteControl,
   compressPrizeImage,
   fetchPrizesFromSupabase,
   upsertPrizeInSupabase,
@@ -547,11 +549,14 @@ export default function AdminPage({
   // ESTADO Y LÓGICA DEL SORTEO DE ENTRADAS AL AZAR
   // ═════════════════════════════════════════════════════════════════
   const [raffleFilter, setRaffleFilter] = useState<'checked_in_only' | 'all'>('checked_in_only')
-  const [raffleCategoryFilter, setRaffleCategoryFilter] = useState<string>('all')
+  const [selectedRaffleCategories, setSelectedRaffleCategories] = useState<string[]>([])
   const [raffleRoleFilter, setRaffleRoleFilter] = useState<'acompanante' | 'jugador' | 'all'>('acompanante')
   const [excludePreviousWinners, setExcludePreviousWinners] = useState(true)
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [prizeInput, setPrizeInput] = useState('')
+  const [selectedAdminPrizeId, setSelectedAdminPrizeId] = useState<string | null>(null)
+  const lastDrawCommandRef = useRef<RemoteRaffleControl['drawCommand']>(null)
+  const lastClearWinnerIdRef = useRef<string | null>(null)
   const [isRolling, setIsRolling] = useState(false)
   const [rollingNumber, setRollingNumber] = useState('???')
   const [rollingAttendee, setRollingAttendee] = useState('')
@@ -587,18 +592,32 @@ export default function AdminPage({
         fetchRaffleStateFromSupabase(),
       ])
       if (cancelled) return
-      if (remotePrizes !== null) {
+      if (remotePrizes !== null && (remotePrizes.length > 0 || prizes.length === 0)) {
         setPrizes(remotePrizes)
-        savePrizes(remotePrizes)
+        savePrizes(remotePrizes, false)
       }
       if (remoteState) {
         if (remoteState.physicalConfig) {
           setPhysicalConfig(remoteState.physicalConfig)
-          savePhysicalConfig(remoteState.physicalConfig)
+          savePhysicalConfig(remoteState.physicalConfig, false)
         }
-        if (remoteState.winnersHistory) {
+        if (remoteState.winnersHistory && remoteState.winnersHistory.length > 0) {
           setWinnersHistory(remoteState.winnersHistory as unknown as WinnerRecord[])
-          saveWinnersHistory(remoteState.winnersHistory)
+          saveWinnersHistory(remoteState.winnersHistory, false)
+        }
+        if (remoteState.remoteControl) {
+          setSelectedRaffleCategories(remoteState.remoteControl.selectedCategories || [])
+          setRaffleRoleFilter(remoteState.remoteControl.roleFilter || 'acompanante')
+          setRaffleFilter(remoteState.remoteControl.checkedInOnly ? 'checked_in_only' : 'all')
+          setExcludePreviousWinners(remoteState.remoteControl.excludePreviousWinners ?? true)
+          if (remoteState.remoteControl.activePrizeId !== undefined) {
+            setSelectedAdminPrizeId(remoteState.remoteControl.activePrizeId)
+          }
+          if (remoteState.remoteControl.customPrizeName) {
+            setPrizeInput(remoteState.remoteControl.customPrizeName)
+          }
+          lastDrawCommandRef.current = remoteState.remoteControl.drawCommand || null
+          lastClearWinnerIdRef.current = remoteState.remoteControl.clearWinnerId || null
         }
       }
       supabaseRaffleHydratedRef.current = true
@@ -731,10 +750,46 @@ export default function AdminPage({
     void deletePrizeFromSupabase(id)
   }
 
+  const buildCurrentRemoteControl = (overrides?: Partial<RemoteRaffleControl>): RemoteRaffleControl => ({
+    selectedCategories: selectedRaffleCategories,
+    roleFilter: raffleRoleFilter,
+    checkedInOnly: raffleFilter === 'checked_in_only',
+    excludePreviousWinners,
+    activePrizeId: selectedAdminPrizeId,
+    customPrizeName: prizeInput,
+    drawCommand: lastDrawCommandRef.current,
+    clearWinnerId: lastClearWinnerIdRef.current,
+    ...overrides,
+  })
+
+  // Sincronizar filtros y premio activo hacia el proyector (/sorteo) en tiempo real
+  useEffect(() => {
+    const control = buildCurrentRemoteControl()
+    saveRemoteControl(control)
+    if (supabaseRaffleHydratedRef.current) {
+      void saveRaffleStateToSupabase({
+        activePrizeId: selectedAdminPrizeId,
+        remoteControl: control,
+      })
+    }
+  }, [selectedRaffleCategories, raffleRoleFilter, raffleFilter, excludePreviousWinners, selectedAdminPrizeId, prizeInput])
+
+  const handleToggleAdminRaffleCat = (cat: string) => {
+    setSelectedRaffleCategories(prev =>
+      prev.includes(cat) ? prev.filter(c => c !== cat) : [...prev, cat]
+    )
+  }
+
   const handleSelectPrizeForProjector = (prize: RafflePrize, openNewTab: boolean) => {
     saveActivePrizeId(prize.id)
-    void saveRaffleStateToSupabase({ activePrizeId: prize.id })
-    setPrizeInput(prize.title)
+    setSelectedAdminPrizeId(prize.id)
+    setPrizeInput('')
+    if (prize.defaultCategories) {
+      setSelectedRaffleCategories(prize.defaultCategories)
+    }
+    if (prize.defaultRole) {
+      setRaffleRoleFilter(prize.defaultRole)
+    }
     if (openNewTab) {
       window.open('/sorteo', '_blank', 'noopener')
     }
@@ -852,21 +907,15 @@ export default function AdminPage({
       if (raffleRoleFilter === 'acompanante' && p.role !== 'acompanante') return false
       if (raffleRoleFilter === 'jugador' && p.role !== 'jugador') return false
 
-      // 4. Filtro por Categoría
-      if (raffleCategoryFilter !== 'all') {
-        if (raffleCategoryFilter === 'fisica') {
-          if (!p.isPhysical) return false
-        } else if (raffleCategoryFilter === 'Sin Categoría') {
-          if (p.isPhysical || p.category !== 'Sin Categoría') return false
-        } else {
-          // Categoría deportiva específica (ej: Escuelita, C11, C13, Primera, etc.)
-          if (p.isPhysical || p.category !== raffleCategoryFilter) return false
-        }
+      // 4. Filtro por Categoría (multi-selección: vacío = todas)
+      if (selectedRaffleCategories.length > 0) {
+        const catKey = p.isPhysical ? 'fisica' : (p.category || 'Sin Categoría')
+        if (!selectedRaffleCategories.includes(catKey)) return false
       }
 
       return true
     })
-  }, [raffleParticipants, raffleFilter, excludePreviousWinners, winnersHistory, raffleRoleFilter, raffleCategoryFilter])
+  }, [raffleParticipants, raffleFilter, excludePreviousWinners, winnersHistory, raffleRoleFilter, selectedRaffleCategories])
 
   // Audio Web API para efectos de sonido
   function playTickSound() {
@@ -978,7 +1027,7 @@ export default function AdminPage({
     render()
   }
 
-  // Ejecución del Sorteo al Azar
+  // Ejecución del Sorteo al Azar (desde el celular/admin, sincronizado con el Proyector)
   function startDraw() {
     if (isRolling || eligibleParticipants.length === 0) return
 
@@ -988,6 +1037,29 @@ export default function AdminPage({
     // Selección aleatoria
     const chosenIndex = Math.floor(Math.random() * eligibleParticipants.length)
     const winnerCandidate = eligibleParticipants[chosenIndex]
+
+    const activePrizeObj = selectedAdminPrizeId
+      ? prizes.find(p => p.id === selectedAdminPrizeId) || null
+      : null
+    const resolvedPrizeName =
+      prizeInput.trim() ||
+      activePrizeObj?.title ||
+      `Premio #${winnersHistory.length + 1}`
+
+    // Enviar orden de sorteo inmediato al Proyector (/sorteo)
+    const cmd: RemoteRaffleControl['drawCommand'] = {
+      commandId: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
+      timestamp: Date.now(),
+      winnerTicketId: winnerCandidate.ticket.id,
+      prizeId: activePrizeObj?.id,
+      prizeName: resolvedPrizeName,
+      prizeImageUrl: activePrizeObj?.imageUrl,
+      categoryName: winnerCandidate.isPhysical ? 'Talonario Físico' : (winnerCandidate.category || 'Sin Categoría'),
+    }
+    lastDrawCommandRef.current = cmd
+    const controlWithCmd = buildCurrentRemoteControl({ drawCommand: cmd })
+    saveRemoteControl(controlWithCmd)
+    void saveRaffleStateToSupabase({ remoteControl: controlWithCmd })
 
     let currentStep = 0
     const totalSteps = 28
@@ -1016,16 +1088,26 @@ export default function AdminPage({
         playFanfareSound()
         triggerConfetti()
 
-        const defaultPrize = prizeInput.trim() || `Premio #${winnersHistory.length + 1}`
         const newRecord: WinnerRecord = {
           id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
           timestamp: Date.now(),
-          prizeName: defaultPrize,
+          prizeName: resolvedPrizeName,
           participant: winnerCandidate,
           categoryName: winnerCandidate.isPhysical ? 'Talonario Físico' : (winnerCandidate.category || 'Sin Categoría')
         }
 
         setWinnersHistory(prev => [newRecord, ...prev])
+
+        if (!prizeInput.trim() && activePrizeObj) {
+          const updatedPrize: RafflePrize = {
+            ...activePrizeObj,
+            drawn: true,
+            winnerName: winnerCandidate.displayName || winnerCandidate.ticket.attendee_name,
+            winnerTicket: winnerCandidate.role === 'jugador' ? '⚽ JUGADOR' : `#${winnerCandidate.ticketNumber}`,
+          }
+          setPrizes(prev => prev.map(pr => (pr.id === activePrizeObj.id ? updatedPrize : pr)))
+          void upsertPrizeInSupabase(updatedPrize)
+        }
         setPrizeInput('')
       }
     }
@@ -3199,55 +3281,48 @@ export default function AdminPage({
 
           <div className="sorteo-hero-card">
             <div className="sorteo-badge-pill">
-              <Sparkles size={14} /> Sorteo Oficial · Andes Talleres Sport Club
+              <Sparkles size={14} /> Control Remoto en Vivo · Andes Talleres
             </div>
-            <h2>Sorteo de Entradas y Premios de la Cena</h2>
+            <h2>Armar y Lanzar Sorteo (Sincronizado con Proyector)</h2>
             <p>
-              Elegí un número o participante al azar en vivo y con total transparencia. Podés sortear por categoría deportiva o general, y filtrar por acompañantes o jugadores.
+              Todo lo que elijas acá (premio, categorías y participantes) se actualiza solo en la pantalla del proyector (/sorteo) sin que el público vea los filtros.
             </p>
 
-            {/* ── Panel de Filtros por Categoría y Rol ── */}
+            {/* ── Panel de Filtros por Premio, Categoría (multi) y Rol ── */}
             <div className="sorteo-filters-panel">
               <div className="sorteo-filters-grid">
-                {/* 1. Selector de Categoría Deportiva */}
+                {/* 1. Selector de Premio Cargado */}
                 <div className="sorteo-filter-group">
                   <label className="sorteo-group-label">
-                    <Trophy size={14} color="#fbbf24" /> Categoría en Sorteo:
+                    <Gift size={14} color="#fbbf24" /> Premio a Proyectar:
                   </label>
                   <div className="sorteo-category-select-wrap">
                     <select
                       className="sorteo-category-select"
-                      value={raffleCategoryFilter}
-                      onChange={e => setRaffleCategoryFilter(e.target.value)}
+                      value={selectedAdminPrizeId || ''}
+                      onChange={e => {
+                        const val = e.target.value || null
+                        setSelectedAdminPrizeId(val)
+                        saveActivePrizeId(val)
+                        if (val) {
+                          const found = prizes.find(p => p.id === val)
+                          if (found) {
+                            setPrizeInput('')
+                            if (found.defaultCategories) setSelectedRaffleCategories(found.defaultCategories)
+                            if (found.defaultRole) setRaffleRoleFilter(found.defaultRole)
+                          }
+                        }
+                      }}
                       disabled={isRolling}
                     >
-                      <option value="all">
-                        🌐 Todas las Categorías ({raffleCategoryStats.all.total} participantes)
+                      <option value="">
+                        {prizes.length === 0 ? 'Sin premios cargados (usar texto manual)' : '— Elegir premio cargado —'}
                       </option>
-                      <optgroup label="Divisiones Deportivas">
-                        {CATEGORIES.map(cat => {
-                          const count = raffleCategoryStats[cat]?.total || 0
-                          const comp = raffleCategoryStats[cat]?.companions || 0
-                          const play = raffleCategoryStats[cat]?.players || 0
-                          return (
-                            <option key={cat} value={cat}>
-                              {cat} {count > 0 ? `(${count} en total: ${comp} acomp · ${play} jug)` : '(0 registrados)'}
-                            </option>
-                          )
-                        })}
-                      </optgroup>
-                      {physicalConfig.soldCount > 0 && (
-                        <optgroup label="Venta en Mano">
-                          <option value="fisica">
-                            🎟️ Talonario Físico ({physicalConfig.soldCount} boletos)
-                          </option>
-                        </optgroup>
-                      )}
-                      {(raffleCategoryStats['Sin Categoría']?.total || 0) > 0 && (
-                        <option value="Sin Categoría">
-                          Sin Categoría Asignada ({raffleCategoryStats['Sin Categoría']?.total})
+                      {prizes.map((pr, idx) => (
+                        <option key={pr.id} value={pr.id}>
+                          {pr.drawn ? '✓ ' : `${idx + 1}. `}{pr.title}
                         </option>
-                      )}
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -3268,9 +3343,9 @@ export default function AdminPage({
                       <Ticket size={13} />
                       Acompañantes
                       <span className="pill-counter">
-                        {raffleCategoryFilter === 'all'
+                        {selectedRaffleCategories.length === 0
                           ? raffleCategoryStats.all.companions
-                          : (raffleCategoryStats[raffleCategoryFilter]?.companions || 0)}
+                          : selectedRaffleCategories.reduce((acc, c) => acc + (raffleCategoryStats[c]?.companions || 0), 0)}
                       </span>
                     </button>
 
@@ -3284,9 +3359,9 @@ export default function AdminPage({
                       ⚽
                       Jugadores
                       <span className="pill-counter">
-                        {raffleCategoryFilter === 'all'
+                        {selectedRaffleCategories.length === 0
                           ? raffleCategoryStats.all.players
-                          : (raffleCategoryStats[raffleCategoryFilter]?.players || 0)}
+                          : selectedRaffleCategories.reduce((acc, c) => acc + (raffleCategoryStats[c]?.players || 0), 0)}
                       </span>
                     </button>
 
@@ -3300,50 +3375,56 @@ export default function AdminPage({
                       👥
                       Todos
                       <span className="pill-counter">
-                        {raffleCategoryFilter === 'all'
+                        {selectedRaffleCategories.length === 0
                           ? raffleCategoryStats.all.total
-                          : (raffleCategoryStats[raffleCategoryFilter]?.total || 0)}
+                          : selectedRaffleCategories.reduce((acc, c) => acc + (raffleCategoryStats[c]?.total || 0), 0)}
                       </span>
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Botones de Acceso Rápido a Categorías */}
-              <div className="sorteo-quick-cats">
-                <button
-                  type="button"
-                  className={`sorteo-quick-cat-btn ${raffleCategoryFilter === 'all' ? 'active' : ''}`}
-                  onClick={() => setRaffleCategoryFilter('all')}
-                  disabled={isRolling}
-                >
-                  🌐 Todas
-                </button>
-                {CATEGORIES.map(cat => {
-                  const count = raffleCategoryStats[cat]?.total || 0
-                  if (count === 0 && raffleCategoryFilter !== cat) return null
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`sorteo-quick-cat-btn ${raffleCategoryFilter === cat ? 'active' : ''}`}
-                      onClick={() => setRaffleCategoryFilter(cat)}
-                      disabled={isRolling}
-                    >
-                      {cat} <span style={{ opacity: 0.7, fontSize: '10px' }}>({count})</span>
-                    </button>
-                  )
-                })}
-                {physicalConfig.soldCount > 0 && (
+              {/* Botones Multi-selección de Categorías */}
+              <div style={{ marginTop: '10px' }}>
+                <div style={{ fontSize: '11px', color: '#8a9ab5', fontWeight: 700, textTransform: 'uppercase', marginBottom: '6px' }}>
+                  Categorías (podés tocar una o varias a la vez):
+                </div>
+                <div className="sorteo-quick-cats">
                   <button
                     type="button"
-                    className={`sorteo-quick-cat-btn ${raffleCategoryFilter === 'fisica' ? 'active' : ''}`}
-                    onClick={() => setRaffleCategoryFilter('fisica')}
+                    className={`sorteo-quick-cat-btn ${selectedRaffleCategories.length === 0 ? 'active' : ''}`}
+                    onClick={() => setSelectedRaffleCategories([])}
                     disabled={isRolling}
                   >
-                    🎟️ Físicas ({physicalConfig.soldCount})
+                    🌐 Todas
                   </button>
-                )}
+                  {CATEGORIES.map(cat => {
+                    const count = raffleCategoryStats[cat]?.total || 0
+                    const isSel = selectedRaffleCategories.includes(cat)
+                    if (count === 0 && !isSel) return null
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`sorteo-quick-cat-btn ${isSel ? 'active' : ''}`}
+                        onClick={() => handleToggleAdminRaffleCat(cat)}
+                        disabled={isRolling}
+                      >
+                        {cat} <span style={{ opacity: 0.7, fontSize: '10px' }}>({count})</span>
+                      </button>
+                    )
+                  })}
+                  {physicalConfig.soldCount > 0 && (
+                    <button
+                      type="button"
+                      className={`sorteo-quick-cat-btn ${selectedRaffleCategories.includes('fisica') ? 'active' : ''}`}
+                      onClick={() => handleToggleAdminRaffleCat('fisica')}
+                      disabled={isRolling}
+                    >
+                      🎟️ Físicas ({physicalConfig.soldCount})
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -3357,7 +3438,7 @@ export default function AdminPage({
                   disabled={isRolling}
                   title="Solo quienes ya registraron ingreso en puerta"
                 >
-                  <CheckCircle2 size={14} /> Solo Presentes ({raffleParticipants.filter(p => p.isCheckedIn && (raffleCategoryFilter === 'all' ? true : (raffleCategoryFilter === 'fisica' ? p.isPhysical : p.category === raffleCategoryFilter)) && (raffleRoleFilter === 'all' ? true : p.role === raffleRoleFilter)).length})
+                  <CheckCircle2 size={14} /> Solo Presentes ({raffleParticipants.filter(p => p.isCheckedIn && (selectedRaffleCategories.length === 0 ? true : selectedRaffleCategories.includes(p.isPhysical ? 'fisica' : (p.category || 'Sin Categoría'))) && (raffleRoleFilter === 'all' ? true : p.role === raffleRoleFilter)).length})
                 </button>
                 <button
                   type="button"
@@ -3366,7 +3447,7 @@ export default function AdminPage({
                   disabled={isRolling}
                   title="Todas las entradas vendidas e inscriptos, ingresados o no"
                 >
-                  <Ticket size={14} /> Todos ({raffleParticipants.filter(p => (raffleCategoryFilter === 'all' ? true : (raffleCategoryFilter === 'fisica' ? p.isPhysical : p.category === raffleCategoryFilter)) && (raffleRoleFilter === 'all' ? true : p.role === raffleRoleFilter)).length})
+                  <Ticket size={14} /> Todos ({raffleParticipants.filter(p => (selectedRaffleCategories.length === 0 ? true : selectedRaffleCategories.includes(p.isPhysical ? 'fisica' : (p.category || 'Sin Categoría'))) && (raffleRoleFilter === 'all' ? true : p.role === raffleRoleFilter)).length})
                 </button>
               </div>
 
@@ -3395,7 +3476,7 @@ export default function AdminPage({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(6, 13, 23, 0.75)', border: '1px solid #142742', borderRadius: '8px', padding: '10px 16px', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '13px', flexWrap: 'wrap' }}>
                 <span style={{ color: '#8a9ab5' }}>
-                  🏷️ Categoría: <strong style={{ color: '#fbbf24' }}>{raffleCategoryFilter === 'all' ? 'Todas' : (raffleCategoryFilter === 'fisica' ? 'Talonario Físico' : raffleCategoryFilter)}</strong>
+                  🏷️ Categoría: <strong style={{ color: '#fbbf24' }}>{selectedRaffleCategories.length === 0 ? 'Todas' : selectedRaffleCategories.map(c => (c === 'fisica' ? 'Talonario Físico' : c)).join(' + ')}</strong>
                 </span>
                 <span style={{ color: '#8a9ab5' }}>
                   👥 Participantes: <strong style={{ color: '#00d2b4' }}>{raffleRoleFilter === 'acompanante' ? 'Acompañantes' : raffleRoleFilter === 'jugador' ? 'Jugadores' : 'Todos'}</strong>
@@ -3404,7 +3485,7 @@ export default function AdminPage({
                   🎰 En el Bombo: <strong style={{ color: '#ff6b77', fontSize: '15px' }}>{eligibleParticipants.length}</strong>
                 </span>
               </div>
-              {raffleCategoryFilter === 'all' && (
+              {selectedRaffleCategories.length === 0 && (
                 <button
                   type="button"
                   className="btn-dash-outline"
@@ -3420,10 +3501,10 @@ export default function AdminPage({
             <div className={`sorteo-stage-box ${isRolling ? 'is-spinning' : ''}`}>
               <div className="sorteo-stage-tag">
                 {isRolling
-                  ? `⚡ SORTEANDO ${raffleCategoryFilter !== 'all' ? (raffleCategoryFilter === 'fisica' ? 'TALONARIO FÍSICO' : raffleCategoryFilter.toUpperCase()) : 'AL AZAR'}...`
+                  ? `⚡ SORTEANDO ${selectedRaffleCategories.length > 0 ? selectedRaffleCategories.map(c => (c === 'fisica' ? 'TALONARIO FÍSICO' : c.toUpperCase())).join(' + ') : 'AL AZAR'}...`
                   : (currentWinner
                     ? `🏆 ¡GANADOR${currentWinner.role === 'jugador' ? ' JUGADOR' : ''}! · ${currentWinner.isPhysical ? 'TALONARIO FÍSICO' : (currentWinner.category || 'GENERAL')}`
-                    : (raffleCategoryFilter !== 'all' ? `SORTEO: ${raffleCategoryFilter.toUpperCase()}` : 'NÚMERO DE ENTRADA')
+                    : (selectedRaffleCategories.length > 0 ? `SORTEO: ${selectedRaffleCategories.map(c => (c === 'fisica' ? 'FÍSICO' : c.toUpperCase())).join(' + ')}` : 'NÚMERO DE ENTRADA')
                   )}
               </div>
 
@@ -3502,8 +3583,8 @@ export default function AdminPage({
               {eligibleParticipants.length > 0 ? (
                 <>
                   Participan <strong>{eligibleParticipants.length}</strong> {raffleRoleFilter === 'jugador' ? 'jugadores' : raffleRoleFilter === 'acompanante' ? 'entradas de acompañantes' : 'personas'} en este sorteo
-                  {raffleCategoryFilter !== 'all' ? ` de la categoría ${raffleCategoryFilter}` : ''}
-                  {raffleFilter === 'checked_in_only' ? ' (solo quienes ya ingresaron al evento)' : ' (todos los inscriptos)'}.
+                  {selectedRaffleCategories.length > 0 ? ` (${selectedRaffleCategories.map(c => (c === 'fisica' ? 'Talonario Físico' : c)).join(' + ')})` : ''}
+                  {raffleFilter === 'checked_in_only' ? ' · solo quienes ya ingresaron al evento' : ' · todos los inscriptos'}.
                 </>
               ) : (
                 <span style={{ color: '#ff6874' }}>
@@ -3671,6 +3752,21 @@ export default function AdminPage({
                       if (winnersHistory.length > 0) {
                         setWinnersHistory(prev => prev.filter(w => w.participant.ticket.id !== currentWinner.ticket.id))
                       }
+                      const clearId = String(Date.now())
+                      lastClearWinnerIdRef.current = clearId
+                      const controlCleared = buildCurrentRemoteControl({ clearWinnerId: clearId, drawCommand: null })
+                      saveRemoteControl(controlCleared)
+                      void saveRaffleStateToSupabase({ remoteControl: controlCleared })
+
+                      if (selectedAdminPrizeId) {
+                        const targetPr = prizes.find(pr => pr.id === selectedAdminPrizeId)
+                        if (targetPr?.drawn) {
+                          const reverted: RafflePrize = { ...targetPr, drawn: false, winnerName: undefined, winnerTicket: undefined }
+                          setPrizes(prev => prev.map(pr => (pr.id === targetPr.id ? reverted : pr)))
+                          void upsertPrizeInSupabase(reverted)
+                        }
+                      }
+
                       setCurrentWinner(null)
                       setRollingNumber('???')
                     }
@@ -3855,9 +3951,9 @@ export default function AdminPage({
                       if (!transparencySearch.trim()) {
                         if (raffleRoleFilter === 'acompanante' && p.role !== 'acompanante') return false
                         if (raffleRoleFilter === 'jugador' && p.role !== 'jugador') return false
-                        if (raffleCategoryFilter !== 'all') {
-                          if (raffleCategoryFilter === 'fisica' && !p.isPhysical) return false
-                          if (raffleCategoryFilter !== 'fisica' && (p.isPhysical || p.category !== raffleCategoryFilter)) return false
+                        if (selectedRaffleCategories.length > 0) {
+                          const catKey = p.isPhysical ? 'fisica' : (p.category || 'Sin Categoría')
+                          if (!selectedRaffleCategories.includes(catKey)) return false
                         }
                         return true
                       }

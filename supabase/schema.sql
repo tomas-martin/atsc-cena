@@ -120,8 +120,12 @@ create table if not exists public.raffle_state (
   physical_config jsonb not null default '{"startNumber": 1000, "endNumber": 1100, "soldCount": 0}'::jsonb,
   winners_history jsonb not null default '[]'::jsonb,
   active_prize_id text,
+  remote_control jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
+
+-- Si ya habías creado raffle_state antes, ejecutá esta línea para agregar el control remoto desde el celular:
+-- alter table public.raffle_state add column if not exists remote_control jsonb not null default '{}'::jsonb;
 
 insert into public.raffle_state (id) values ('default') on conflict (id) do nothing;
 

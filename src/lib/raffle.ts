@@ -69,16 +69,49 @@ export interface WinnerRecord {
   categoryName?: string
 }
 
+export interface RemoteDrawCommand {
+  commandId: string
+  timestamp: number
+  winnerTicketId: string
+  prizeId?: string
+  prizeName: string
+  prizeImageUrl?: string
+  categoryName?: string
+}
+
+export interface RemoteRaffleControl {
+  selectedCategories: string[] // [] = todas
+  roleFilter: RaffleRoleFilter
+  checkedInOnly: boolean
+  excludePreviousWinners: boolean
+  activePrizeId: string | null
+  customPrizeName: string
+  drawCommand?: RemoteDrawCommand | null
+  clearWinnerId?: string | null
+}
+
+export const DEFAULT_REMOTE_CONTROL: RemoteRaffleControl = {
+  selectedCategories: [],
+  roleFilter: 'acompanante',
+  checkedInOnly: true,
+  excludePreviousWinners: true,
+  activePrizeId: null,
+  customPrizeName: '',
+  drawCommand: null,
+  clearWinnerId: null,
+}
+
 export const STORAGE_KEYS = {
   PHYSICAL_CONFIG: 'atsc_physical_raffle_v1',
   WINNERS_HISTORY: 'atsc_raffle_winners_v1',
   PRIZES: 'atsc_raffle_prizes_v1',
   ACTIVE_PRIZE_ID: 'atsc_raffle_active_prize_v1',
+  REMOTE_CONTROL: 'atsc_raffle_remote_control_v1',
 } as const
 
 export const RAFFLE_CHANNEL_NAME = 'atsc_raffle_sync_v1'
 
-export function broadcastRaffleSync(type: 'prizes' | 'physical' | 'winners' | 'active_prize' | 'all') {
+export function broadcastRaffleSync(type: 'prizes' | 'physical' | 'winners' | 'active_prize' | 'remote_control' | 'all') {
   try {
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel(RAFFLE_CHANNEL_NAME)
@@ -96,10 +129,10 @@ export function loadPhysicalConfig(): PhysicalRaffleConfig {
   return { startNumber: 1000, endNumber: 1100, soldCount: 0 }
 }
 
-export function savePhysicalConfig(config: PhysicalRaffleConfig) {
+export function savePhysicalConfig(config: PhysicalRaffleConfig, broadcast = true) {
   try {
     localStorage.setItem(STORAGE_KEYS.PHYSICAL_CONFIG, JSON.stringify(config))
-    broadcastRaffleSync('physical')
+    if (broadcast) broadcastRaffleSync('physical')
   } catch {}
 }
 
@@ -111,10 +144,10 @@ export function loadPrizes(): RafflePrize[] {
   return []
 }
 
-export function savePrizes(prizes: RafflePrize[]) {
+export function savePrizes(prizes: RafflePrize[], broadcast = true) {
   try {
     localStorage.setItem(STORAGE_KEYS.PRIZES, JSON.stringify(prizes))
-    broadcastRaffleSync('prizes')
+    if (broadcast) broadcastRaffleSync('prizes')
   } catch {}
 }
 
@@ -126,10 +159,10 @@ export function loadWinnersHistory(): WinnerRecord[] {
   return []
 }
 
-export function saveWinnersHistory(winners: WinnerRecord[]) {
+export function saveWinnersHistory(winners: WinnerRecord[], broadcast = true) {
   try {
     localStorage.setItem(STORAGE_KEYS.WINNERS_HISTORY, JSON.stringify(winners))
-    broadcastRaffleSync('winners')
+    if (broadcast) broadcastRaffleSync('winners')
   } catch {}
 }
 
@@ -140,14 +173,29 @@ export function loadActivePrizeId(): string | null {
   return null
 }
 
-export function saveActivePrizeId(prizeId: string | null) {
+export function saveActivePrizeId(prizeId: string | null, broadcast = true) {
   try {
     if (prizeId) {
       localStorage.setItem(STORAGE_KEYS.ACTIVE_PRIZE_ID, prizeId)
     } else {
       localStorage.removeItem(STORAGE_KEYS.ACTIVE_PRIZE_ID)
     }
-    broadcastRaffleSync('active_prize')
+    if (broadcast) broadcastRaffleSync('active_prize')
+  } catch {}
+}
+
+export function loadRemoteControl(): RemoteRaffleControl {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.REMOTE_CONTROL)
+    if (saved) return { ...DEFAULT_REMOTE_CONTROL, ...JSON.parse(saved) }
+  } catch {}
+  return { ...DEFAULT_REMOTE_CONTROL }
+}
+
+export function saveRemoteControl(control: RemoteRaffleControl) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.REMOTE_CONTROL, JSON.stringify(control))
+    broadcastRaffleSync('remote_control')
   } catch {}
 }
 
@@ -537,6 +585,7 @@ export async function fetchRaffleStateFromSupabase(): Promise<{
   physicalConfig?: PhysicalRaffleConfig
   winnersHistory?: WinnerRecord[]
   activePrizeId?: string | null
+  remoteControl?: RemoteRaffleControl | null
 } | null> {
   if (!supabase) return null
   try {
@@ -550,6 +599,9 @@ export async function fetchRaffleStateFromSupabase(): Promise<{
       physicalConfig: data.physical_config || undefined,
       winnersHistory: Array.isArray(data.winners_history) ? data.winners_history : undefined,
       activePrizeId: data.active_prize_id ?? null,
+      remoteControl: data.remote_control && typeof data.remote_control === 'object'
+        ? { ...DEFAULT_REMOTE_CONTROL, ...data.remote_control }
+        : null,
     }
   } catch {
     return null
@@ -560,6 +612,7 @@ export async function saveRaffleStateToSupabase(patch: {
   physicalConfig?: PhysicalRaffleConfig
   winnersHistory?: WinnerRecord[]
   activePrizeId?: string | null
+  remoteControl?: RemoteRaffleControl
 }): Promise<boolean> {
   if (!supabase) return false
   try {
@@ -570,8 +623,17 @@ export async function saveRaffleStateToSupabase(patch: {
     if (patch.physicalConfig !== undefined) payload.physical_config = patch.physicalConfig
     if (patch.winnersHistory !== undefined) payload.winners_history = patch.winnersHistory
     if (patch.activePrizeId !== undefined) payload.active_prize_id = patch.activePrizeId
+    if (patch.remoteControl !== undefined) payload.remote_control = patch.remoteControl
 
     const { error } = await supabase.from('raffle_state').upsert(payload, { onConflict: 'id' })
+    if (error && patch.remoteControl !== undefined) {
+      // Fallback si la columna remote_control todavía no fue agregada en Supabase
+      const { remote_control: _ignored, ...withoutRemote } = payload
+      if (Object.keys(withoutRemote).length > 2) {
+        const retry = await supabase.from('raffle_state').upsert(withoutRemote, { onConflict: 'id' })
+        return !retry.error
+      }
+    }
     return !error
   } catch {
     return false
