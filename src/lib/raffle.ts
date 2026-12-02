@@ -406,12 +406,29 @@ export function filterRaffleParticipants(
   })
 }
 
+let sharedAudioCtx: AudioContext | null = null
+
+function getSharedAudioContext(): AudioContext | null {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return null
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx()
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume().catch(() => {})
+    }
+    return sharedAudioCtx
+  } catch {
+    return null
+  }
+}
+
 export function playRaffleTickSound(enabled: boolean) {
   if (!enabled) return
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
+    const ctx = getSharedAudioContext()
+    if (!ctx) return
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
     osc.type = 'triangle'
@@ -428,9 +445,8 @@ export function playRaffleTickSound(enabled: boolean) {
 export function playRaffleFanfareSound(enabled: boolean) {
   if (!enabled) return
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
+    const ctx = getSharedAudioContext()
+    if (!ctx) return
     const now = ctx.currentTime
     const notes = [523.25, 659.25, 783.99, 1046.5]
     notes.forEach((freq, idx) => {
@@ -630,7 +646,13 @@ export async function saveRaffleStateToSupabase(patch: {
     if (patch.activePrizeId !== undefined) payload.active_prize_id = patch.activePrizeId
     if (patch.remoteControl !== undefined) payload.remote_control = patch.remoteControl
 
-    const { error } = await supabase.from('raffle_state').upsert(payload, { onConflict: 'id' })
+    const timeoutPromise = new Promise<{ error: Error }>((resolve) =>
+      setTimeout(() => resolve({ error: new Error('Timeout al guardar estado') }), 5000)
+    )
+    const { error } = await Promise.race([
+      supabase.from('raffle_state').upsert(payload, { onConflict: 'id' }),
+      timeoutPromise,
+    ])
     if (error && patch.remoteControl !== undefined) {
       // Fallback si la columna remote_control todavía no fue agregada en Supabase
       const { remote_control: _ignored, ...withoutRemote } = payload

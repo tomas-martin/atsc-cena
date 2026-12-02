@@ -29,6 +29,8 @@ import {
   deletePrizeFromSupabase,
   fetchRaffleStateFromSupabase,
   saveRaffleStateToSupabase,
+  playRaffleTickSound,
+  playRaffleFanfareSound,
 } from './lib/raffle'
 import {
   type OrderConfirmation,
@@ -919,48 +921,13 @@ export default function AdminPage({
     })
   }, [raffleParticipants, raffleFilter, excludePreviousWinners, winnersHistory, raffleRoleFilter, selectedRaffleCategories])
 
-  // Audio Web API para efectos de sonido
+  // Audio Web API para efectos de sonido (reutilizando AudioContext único para evitar límite en iOS)
   function playTickSound() {
-    if (!soundEnabled) return
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
-      if (!AudioCtx) return
-      const ctx = new AudioCtx()
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'triangle'
-      osc.frequency.setValueAtTime(750 + Math.random() * 250, ctx.currentTime)
-      gain.gain.setValueAtTime(0.08, ctx.currentTime)
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04)
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      osc.start()
-      osc.stop(ctx.currentTime + 0.05)
-    } catch {}
+    playRaffleTickSound(soundEnabled)
   }
 
   function playFanfareSound() {
-    if (!soundEnabled) return
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
-      if (!AudioCtx) return
-      const ctx = new AudioCtx()
-      const now = ctx.currentTime
-      const notes = [523.25, 659.25, 783.99, 1046.50]
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator()
-        const gain = ctx.createGain()
-        osc.type = 'sine'
-        osc.frequency.setValueAtTime(freq, now + idx * 0.1)
-        gain.gain.setValueAtTime(0, now + idx * 0.1)
-        gain.gain.linearRampToValueAtTime(0.18, now + idx * 0.1 + 0.04)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.8)
-        osc.connect(gain)
-        gain.connect(ctx.destination)
-        osc.start(now + idx * 0.1)
-        osc.stop(now + idx * 0.1 + 0.85)
-      })
-    } catch {}
+    playRaffleFanfareSound(soundEnabled)
   }
 
   // Animación de confeti en canvas
@@ -1070,11 +1037,55 @@ export default function AdminPage({
       setProjectorSyncStatus(ok ? 'ok' : 'error')
     )
 
+    let finished = false
+    let stepTimer: ReturnType<typeof setTimeout> | null = null
+    let failsafeTimer: ReturnType<typeof setTimeout> | null = null
+
+    const finishDraw = () => {
+      if (finished) return
+      finished = true
+      if (stepTimer) clearTimeout(stepTimer)
+      if (failsafeTimer) clearTimeout(failsafeTimer)
+
+      setRollingNumber(winnerCandidate.role === 'jugador' ? '⚽ JUGADOR' : winnerCandidate.ticketNumber)
+      setRollingAttendee(winnerCandidate.displayName || winnerCandidate.ticket.attendee_name)
+      setCurrentWinner(winnerCandidate)
+      setIsRolling(false)
+      playFanfareSound()
+      triggerConfetti()
+
+      const newRecord: WinnerRecord = {
+        id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
+        timestamp: Date.now(),
+        prizeName: resolvedPrizeName,
+        participant: winnerCandidate,
+        categoryName: winnerCandidate.isPhysical ? 'Talonario Físico' : (winnerCandidate.category || 'Sin Categoría')
+      }
+
+      setWinnersHistory(prev => [newRecord, ...prev])
+
+      if (!prizeInput.trim() && activePrizeObj) {
+        const updatedPrize: RafflePrize = {
+          ...activePrizeObj,
+          drawn: true,
+          winnerName: winnerCandidate.displayName || winnerCandidate.ticket.attendee_name,
+          winnerTicket: winnerCandidate.role === 'jugador' ? '⚽ JUGADOR' : `#${winnerCandidate.ticketNumber}`,
+        }
+        setPrizes(prev => prev.map(pr => (pr.id === activePrizeObj.id ? updatedPrize : pr)))
+        void upsertPrizeInSupabase(updatedPrize)
+      }
+      setPrizeInput('')
+    }
+
+    // Failsafe garantizado por si el navegador móvil pausa timers
+    failsafeTimer = setTimeout(finishDraw, 3200)
+
     let currentStep = 0
-    const totalSteps = 28
-    let intervalTime = 40
+    const totalSteps = 22
+    let intervalTime = 45
 
     function step() {
+      if (finished) return
       const randIndex = Math.floor(Math.random() * eligibleParticipants.length)
       const p = eligibleParticipants[randIndex]
       setRollingNumber(p.role === 'jugador' ? '⚽ JUGADOR' : p.ticketNumber)
@@ -1088,40 +1099,13 @@ export default function AdminPage({
         } else if (currentStep > totalSteps * 0.35) {
           intervalTime += 6
         }
-        setTimeout(step, intervalTime)
+        stepTimer = setTimeout(step, intervalTime)
       } else {
-        setRollingNumber(winnerCandidate.role === 'jugador' ? '⚽ JUGADOR' : winnerCandidate.ticketNumber)
-        setRollingAttendee(winnerCandidate.displayName || winnerCandidate.ticket.attendee_name)
-        setCurrentWinner(winnerCandidate)
-        setIsRolling(false)
-        playFanfareSound()
-        triggerConfetti()
-
-        const newRecord: WinnerRecord = {
-          id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()),
-          timestamp: Date.now(),
-          prizeName: resolvedPrizeName,
-          participant: winnerCandidate,
-          categoryName: winnerCandidate.isPhysical ? 'Talonario Físico' : (winnerCandidate.category || 'Sin Categoría')
-        }
-
-        setWinnersHistory(prev => [newRecord, ...prev])
-
-        if (!prizeInput.trim() && activePrizeObj) {
-          const updatedPrize: RafflePrize = {
-            ...activePrizeObj,
-            drawn: true,
-            winnerName: winnerCandidate.displayName || winnerCandidate.ticket.attendee_name,
-            winnerTicket: winnerCandidate.role === 'jugador' ? '⚽ JUGADOR' : `#${winnerCandidate.ticketNumber}`,
-          }
-          setPrizes(prev => prev.map(pr => (pr.id === activePrizeObj.id ? updatedPrize : pr)))
-          void upsertPrizeInSupabase(updatedPrize)
-        }
-        setPrizeInput('')
+        finishDraw()
       }
     }
 
-    setTimeout(step, intervalTime)
+    stepTimer = setTimeout(step, intervalTime)
   }
 
   // Verificar sesión al montar
