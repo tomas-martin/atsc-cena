@@ -96,6 +96,7 @@ export default function RaffleProjectorPage({
 
   const executedCommandIdRef = useRef<string | null>(loadRemoteControl().drawCommand?.commandId || null)
   const lastClearWinnerIdRef = useRef<string | null>(loadRemoteControl().clearWinnerId || null)
+  const lastRemotePrizeIdRef = useRef<string | null>(loadActivePrizeId())
   const hasHydratedRemoteOnceRef = useRef<boolean>(false)
   const lastRemoteUpdatedAtRef = useRef<string | null>(null)
 
@@ -199,9 +200,23 @@ export default function RaffleProjectorPage({
     setRoleFilter(ctrl.roleFilter || 'acompanante')
     setCheckedInOnly(ctrl.checkedInOnly ?? true)
     setExcludePreviousWinners(ctrl.excludePreviousWinners ?? true)
+    const cmd: RemoteDrawCommand | null | undefined = ctrl.drawCommand
+    const hasNewDrawCommand = !!(cmd && cmd.commandId && cmd.commandId !== executedCommandIdRef.current)
+
     if (ctrl.activePrizeId !== undefined) {
+      if (
+        hasHydratedRemoteOnceRef.current &&
+        ctrl.activePrizeId !== lastRemotePrizeIdRef.current &&
+        !hasNewDrawCommand
+      ) {
+        setCurrentWinner(null)
+        setRollingNumber('???')
+        setRollingAttendee('')
+        setRollingCategory('')
+      }
+      lastRemotePrizeIdRef.current = ctrl.activePrizeId
       setSelectedPrizeId(ctrl.activePrizeId)
-      saveActivePrizeId(ctrl.activePrizeId)
+      saveActivePrizeId(ctrl.activePrizeId, false)
     }
     setCustomPrizeName(ctrl.customPrizeName || '')
 
@@ -213,7 +228,6 @@ export default function RaffleProjectorPage({
       setRollingCategory('')
     }
 
-    const cmd: RemoteDrawCommand | null | undefined = ctrl.drawCommand
     if (!hasHydratedRemoteOnceRef.current) {
       hasHydratedRemoteOnceRef.current = true
       if (cmd?.commandId) {
