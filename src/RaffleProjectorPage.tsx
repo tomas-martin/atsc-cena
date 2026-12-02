@@ -95,7 +95,7 @@ export default function RaffleProjectorPage({
 
   const executedCommandIdRef = useRef<string | null>(loadRemoteControl().drawCommand?.commandId || null)
   const lastClearWinnerIdRef = useRef<string | null>(loadRemoteControl().clearWinnerId || null)
-  const initialMountTimeRef = useRef<number>(Date.now())
+  const hasHydratedRemoteOnceRef = useRef<boolean>(false)
 
   // Verificar sesión Supabase si no hay localStorage
   useEffect(() => {
@@ -212,17 +212,34 @@ export default function RaffleProjectorPage({
     }
 
     const cmd: RemoteDrawCommand | null | undefined = ctrl.drawCommand
-    if (
-      cmd &&
-      cmd.commandId &&
-      cmd.commandId !== executedCommandIdRef.current &&
-      cmd.timestamp >= initialMountTimeRef.current - 5000
-    ) {
-      executedCommandIdRef.current = cmd.commandId
-      const target = raffleParticipantsRef.current.find(p => p.ticket.id === cmd.winnerTicketId)
-      if (target) {
-        runSpinAnimationToWinner(target)
+    if (!hasHydratedRemoteOnceRef.current) {
+      hasHydratedRemoteOnceRef.current = true
+      if (cmd?.commandId) {
+        executedCommandIdRef.current = cmd.commandId
       }
+      return
+    }
+
+    if (cmd && cmd.commandId && cmd.commandId !== executedCommandIdRef.current) {
+      executedCommandIdRef.current = cmd.commandId
+      const target: RaffleParticipant =
+        raffleParticipantsRef.current.find(p => p.ticket.id === cmd.winnerTicketId) || {
+          ticket: {
+            id: cmd.winnerTicketId,
+            order_id: 'remote',
+            attendee_name: cmd.winnerDisplayName || 'Ganador',
+            qr_token: cmd.winnerTicketId,
+            status: 'used',
+            created_at: new Date().toISOString(),
+          },
+          ticketNumber: cmd.winnerTicketNumber || '---',
+          isCheckedIn: true,
+          isPhysical: !!cmd.winnerIsPhysical,
+          role: cmd.winnerRole || 'acompanante',
+          category: cmd.winnerCategory || cmd.categoryName || 'General',
+          displayName: cmd.winnerDisplayName || 'Ganador',
+        }
+      runSpinAnimationToWinner(target)
     }
   }
 

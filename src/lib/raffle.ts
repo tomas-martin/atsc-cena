@@ -73,6 +73,11 @@ export interface RemoteDrawCommand {
   commandId: string
   timestamp: number
   winnerTicketId: string
+  winnerTicketNumber?: string
+  winnerDisplayName?: string
+  winnerRole?: 'jugador' | 'acompanante' | 'menor'
+  winnerCategory?: string
+  winnerIsPhysical?: boolean
   prizeId?: string
   prizeName: string
   prizeImageUrl?: string
