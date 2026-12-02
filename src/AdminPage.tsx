@@ -172,9 +172,14 @@ export default function AdminPage({
   })
 
   const supabaseRaffleHydratedRef = useRef(false)
+  const lastSavedPhysicalJsonRef = useRef<string>('')
+  const lastSavedWinnersJsonRef = useRef<string>('')
 
-  // Sincronizar en localStorage, BroadcastChannel y Supabase hacia /sorteo
+  // Sincronizar en localStorage y Supabase solo cuando cambia realmente (evita bucles)
   useEffect(() => {
+    const json = JSON.stringify(physicalConfig)
+    if (json === lastSavedPhysicalJsonRef.current) return
+    lastSavedPhysicalJsonRef.current = json
     savePhysicalConfig(physicalConfig)
     if (supabaseRaffleHydratedRef.current) {
       void saveRaffleStateToSupabase({ physicalConfig })
@@ -576,9 +581,12 @@ export default function AdminPage({
     }
   })
 
-  // Sincronizar historial con localStorage, BroadcastChannel y Supabase
+  // Sincronizar historial con localStorage y Supabase solo cuando cambia realmente (evita bucles)
   useEffect(() => {
     const typed = winnersHistory as unknown as import('./lib/raffle').WinnerRecord[]
+    const json = JSON.stringify(typed)
+    if (json === lastSavedWinnersJsonRef.current) return
+    lastSavedWinnersJsonRef.current = json
     saveWinnersHistory(typed)
     if (supabaseRaffleHydratedRef.current) {
       void saveRaffleStateToSupabase({ winnersHistory: typed })
@@ -601,10 +609,12 @@ export default function AdminPage({
       }
       if (remoteState) {
         if (remoteState.physicalConfig) {
+          lastSavedPhysicalJsonRef.current = JSON.stringify(remoteState.physicalConfig)
           setPhysicalConfig(remoteState.physicalConfig)
           savePhysicalConfig(remoteState.physicalConfig, false)
         }
         if (remoteState.winnersHistory && remoteState.winnersHistory.length > 0) {
+          lastSavedWinnersJsonRef.current = JSON.stringify(remoteState.winnersHistory)
           setWinnersHistory(remoteState.winnersHistory as unknown as WinnerRecord[])
           saveWinnersHistory(remoteState.winnersHistory, false)
         }
@@ -641,16 +651,19 @@ export default function AdminPage({
   const [uploadingPrizeImage, setUploadingPrizeImage] = useState(false)
 
   useEffect(() => {
-    savePrizes(prizes)
+    savePrizes(prizes, false)
   }, [prizes])
 
-  // Escuchar cambios realizados desde la pantalla /sorteo
+  // Escuchar cambios realizados desde otra pestaña sin re-emitir (evita bucles infinitos)
   useEffect(() => {
     const syncFromProjector = () => {
       setPrizes(loadPrizes())
       try {
         const savedWinners = localStorage.getItem(STORAGE_KEYS.WINNERS_HISTORY)
-        if (savedWinners) setWinnersHistory(JSON.parse(savedWinners))
+        if (savedWinners) {
+          lastSavedWinnersJsonRef.current = savedWinners
+          setWinnersHistory(JSON.parse(savedWinners))
+        }
       } catch {}
     }
     const onStorage = (e: StorageEvent) => {
@@ -765,9 +778,14 @@ export default function AdminPage({
     ...overrides,
   })
 
+  const lastSavedRemoteControlJsonRef = useRef<string>('')
+
   // Sincronizar filtros y premio activo hacia el proyector (/sorteo) con debounce para no saturar Supabase
   useEffect(() => {
     const control = buildCurrentRemoteControl()
+    const json = JSON.stringify(control)
+    if (json === lastSavedRemoteControlJsonRef.current) return
+    lastSavedRemoteControlJsonRef.current = json
     saveRemoteControl(control)
     if (!supabaseRaffleHydratedRef.current) return
     const timer = setTimeout(() => {
