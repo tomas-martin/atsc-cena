@@ -1,0 +1,574 @@
+.sorteo-projector-shell {
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(217, 39, 54, 0.22), transparent 45%),
+    radial-gradient(circle at 80% 20%, rgba(251, 191, 36, 0.14), transparent 40%),
+    radial-gradient(circle at 50% 85%, rgba(0, 210, 180, 0.10), transparent 50%),
+    linear-gradient(160deg, #040812 0%, #081224 52%, #050b18 100%);
+  color: #f8fafc;
+  font-family: 'Montserrat', system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow-x: hidden;
+}
+
+.sorteo-confetti-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 90;
+}
+
+/* Header */
+.projector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 28px;
+  background: rgba(5, 11, 24, 0.78);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(12px);
+  z-index: 20;
+  flex-wrap: wrap;
+}
+
+.projector-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.projector-brand-logo {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.projector-brand-titles h1 {
+  margin: 0;
+  font-family: 'Oswald', sans-serif;
+  font-size: 22px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #ffffff;
+  line-height: 1.1;
+}
+
+.projector-brand-titles span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+
+.projector-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.proj-pill-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(15, 30, 56, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  font-size: 13px;
+  font-weight: 700;
+  color: #fef3c7;
+}
+
+.proj-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 28, 52, 0.75);
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.proj-btn:hover {
+  background: rgba(29, 53, 94, 0.9);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.proj-btn.active {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: #fbbf24;
+  color: #fbbf24;
+}
+
+/* Floating restore button in Pure Projector Mode */
+.proj-restore-floating {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 80;
+  opacity: 0.28;
+  transition: opacity 0.2s ease;
+}
+
+.proj-restore-floating:hover {
+  opacity: 1;
+}
+
+/* Collapsible Controls Drawer */
+.projector-controls-panel {
+  background: rgba(7, 15, 30, 0.92);
+  border-bottom: 1px solid rgba(251, 191, 36, 0.22);
+  padding: 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  z-index: 15;
+}
+
+.proj-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.proj-control-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.proj-control-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #94a3b8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proj-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.proj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 29, 54, 0.7);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.proj-chip:hover:not(:disabled) {
+  border-color: #fbbf24;
+  color: #ffffff;
+}
+
+.proj-chip.active {
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(217, 119, 6, 0.28));
+  border-color: #fbbf24;
+  color: #fef3c7;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.2);
+}
+
+.proj-chip.role-active {
+  background: linear-gradient(135deg, rgba(0, 210, 180, 0.22), rgba(16, 185, 129, 0.28));
+  border-color: #00d2b4;
+  color: #ccfbf1;
+}
+
+.proj-chip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.proj-chip-count {
+  font-size: 10px;
+  opacity: 0.8;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+/* Main Stage */
+.projector-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+  gap: 28px;
+  padding: 28px 36px;
+  max-width: 1520px;
+  width: 100%;
+  margin: 0 auto;
+  align-items: center;
+}
+
+.projector-main.no-prize-sidebar {
+  grid-template-columns: 1fr;
+  max-width: 1120px;
+}
+
+@media (max-width: 960px) {
+  .projector-main {
+    grid-template-columns: 1fr;
+    padding: 18px;
+  }
+}
+
+/* Prize Showcase Card */
+.proj-prize-card {
+  background: linear-gradient(170deg, rgba(14, 28, 54, 0.92), rgba(7, 14, 28, 0.96));
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  border-radius: 22px;
+  padding: 22px;
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.55),
+    0 0 40px rgba(251, 191, 36, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.proj-prize-badge-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.proj-prize-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+
+.proj-prize-image-frame {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  overflow: hidden;
+  background: radial-gradient(circle at center, rgba(251, 191, 36, 0.14), rgba(5, 11, 24, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.proj-prize-image-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.proj-prize-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #fbbf24;
+  opacity: 0.85;
+}
+
+.proj-prize-title {
+  margin: 0;
+  font-family: 'Oswald', sans-serif;
+  font-size: 28px;
+  line-height: 1.15;
+  color: #ffffff;
+  letter-spacing: 0.4px;
+}
+
+.proj-prize-desc {
+  margin: 0;
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.proj-prize-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.proj-prize-select {
+  flex: 1;
+  background: rgba(5, 11, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Draw Arena */
+.proj-arena-card {
+  background: linear-gradient(175deg, rgba(12, 24, 46, 0.9), rgba(6, 13, 26, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 26px;
+  padding: 36px 32px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.proj-arena-card.is-rolling {
+  border-color: rgba(251, 191, 36, 0.7);
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.7),
+    0 0 60px rgba(251, 191, 36, 0.18);
+}
+
+.proj-arena-card.has-winner {
+  border-color: rgba(16, 185, 129, 0.65);
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.75),
+    0 0 70px rgba(251, 191, 36, 0.22);
+}
+
+.proj-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.proj-filter-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(15, 31, 58, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+}
+
+.proj-filter-badge strong {
+  color: #fbbf24;
+}
+
+.proj-stage-status {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 2.2px;
+  text-transform: uppercase;
+  color: #fbbf24;
+  margin-bottom: 10px;
+}
+
+.proj-drum-number {
+  font-family: 'Oswald', sans-serif;
+  font-size: clamp(4rem, 9vw, 7.5rem);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 2px;
+  color: #ffffff;
+  text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6);
+  margin: 4px 0 12px;
+  transition: transform 0.15s ease;
+}
+
+.proj-drum-number.winner-glow {
+  color: #fbbf24;
+  text-shadow:
+    0 0 32px rgba(251, 191, 36, 0.55),
+    0 6px 24px rgba(0, 0, 0, 0.7);
+  animation: winnerPop 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.proj-drum-number.player-style {
+  font-size: clamp(3rem, 6.5vw, 5.4rem);
+  color: #00d2b4;
+  text-shadow: 0 0 28px rgba(0, 210, 180, 0.4);
+}
+
+@keyframes winnerPop {
+  0% { transform: scale(0.75); opacity: 0.4; }
+  65% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.proj-drum-name {
+  font-family: 'Oswald', sans-serif;
+  font-size: clamp(1.8rem, 4.2vw, 3.4rem);
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.15;
+  margin-bottom: 12px;
+  min-height: 1.2em;
+}
+
+.proj-drum-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.proj-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+}
+
+.proj-meta-pill.cat {
+  background: rgba(217, 39, 54, 0.2);
+  border-color: rgba(217, 39, 54, 0.5);
+  color: #fecdd3;
+}
+
+.proj-meta-pill.role-player {
+  background: rgba(0, 210, 180, 0.18);
+  border-color: rgba(0, 210, 180, 0.45);
+  color: #99f6e4;
+}
+
+.proj-meta-pill.role-physical {
+  background: rgba(251, 191, 36, 0.18);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.proj-draw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.proj-btn-draw {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 42px;
+  border-radius: 16px;
+  border: none;
+  background: linear-gradient(135deg, #d92736 0%, #b91c1c 100%);
+  color: #ffffff;
+  font-family: 'Oswald', sans-serif;
+  font-size: 24px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    0 12px 32px rgba(217, 39, 54, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.proj-btn-draw:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 16px 40px rgba(217, 39, 54, 0.6);
+}
+
+.proj-btn-draw:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Bottom Recent Winners Strip */
+.projector-winners-strip {
+  padding: 14px 28px 20px;
+  background: rgba(4, 9, 20, 0.8);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow-x: auto;
+}
+
+.proj-winners-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #fbbf24;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proj-winner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: rgba(15, 28, 52, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.25);
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.proj-winner-chip strong {
+  color: #fbbf24;
+}
+
+.proj-winner-chip span {
+  color: #e2e8f0;
+}
+
+.proj-winner-chip small {
+  color: #94a3b8;
+}

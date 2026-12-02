@@ -10,6 +10,7 @@ import QRCode from 'qrcode'
 import { supabase } from './lib/supabase'
 import { sendTicketsEmail } from './lib/email'
 import AdminPage from './AdminPage'
+import RaffleProjectorPage from './RaffleProjectorPage'
 import ClubLogo from './ClubLogo'
 import {
   type BuyerDetails,
@@ -39,20 +40,25 @@ const money = (amount: number) =>
   new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(amount)
 
 function App() {
-  const [showAdmin, setShowAdmin] = useState(
-    typeof window !== 'undefined' && window.location.pathname === '/admin'
-  )
+  const [routeView, setRouteView] = useState<'home' | 'admin' | 'sorteo'>(() => {
+    if (typeof window === 'undefined') return 'home'
+    if (window.location.pathname === '/admin') return 'admin'
+    if (window.location.pathname === '/sorteo') return 'sorteo'
+    return 'home'
+  })
 
   useEffect(() => {
     const handlePopState = () => {
-      setShowAdmin(window.location.pathname === '/admin')
+      if (window.location.pathname === '/admin') setRouteView('admin')
+      else if (window.location.pathname === '/sorteo') setRouteView('sorteo')
+      else setRouteView('home')
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [])
 
   const handleOpenAdmin = () => {
-    setShowAdmin(true)
+    setRouteView('admin')
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', '/admin')
       window.scrollTo({ top: 0, behavior: 'instant' })
@@ -60,9 +66,17 @@ function App() {
   }
 
   const handleCloseAdmin = () => {
-    setShowAdmin(false)
+    setRouteView('home')
     if (typeof window !== 'undefined') {
       window.history.pushState({}, '', '/')
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+  }
+
+  const handleOpenProjector = () => {
+    setRouteView('sorteo')
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/sorteo')
       window.scrollTo({ top: 0, behavior: 'instant' })
     }
   }
@@ -601,8 +615,18 @@ function App() {
     return `https://wa.me/${WHATSAPP_PHONE}?text=${encodeURIComponent(msg)}`
   }
 
-  if (showAdmin) {
-    return <AdminPage logoUrl={logoUrl} onBack={handleCloseAdmin} />
+  if (routeView === 'sorteo') {
+    return <RaffleProjectorPage logoUrl={logoUrl} onBackToAdmin={handleOpenAdmin} />
+  }
+
+  if (routeView === 'admin') {
+    return (
+      <AdminPage
+        logoUrl={logoUrl}
+        onBack={handleCloseAdmin}
+        onOpenProjector={handleOpenProjector}
+      />
+    )
   }
 
   return (

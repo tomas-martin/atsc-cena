@@ -90,3 +90,47 @@ create policy "tickets_select_policy" on public.tickets
 create policy "tickets_update_policy" on public.tickets
   for update using (true);
 
+-- ── Premios y estado del sorteo en vivo (sincronización entre dispositivos) ──
+create table if not exists public.raffle_prizes (
+  id text primary key,
+  title text not null,
+  description text,
+  image_url text,
+  default_categories text[] not null default '{}',
+  default_role text not null default 'acompanante',
+  drawn boolean not null default false,
+  winner_name text,
+  winner_ticket text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.raffle_prizes enable row level security;
+
+create policy "raffle_prizes_select_policy" on public.raffle_prizes
+  for select using (true);
+create policy "raffle_prizes_insert_policy" on public.raffle_prizes
+  for insert with check (true);
+create policy "raffle_prizes_update_policy" on public.raffle_prizes
+  for update using (true);
+create policy "raffle_prizes_delete_policy" on public.raffle_prizes
+  for delete using (true);
+
+create table if not exists public.raffle_state (
+  id text primary key default 'default',
+  physical_config jsonb not null default '{"startNumber": 1000, "endNumber": 1100, "soldCount": 0}'::jsonb,
+  winners_history jsonb not null default '[]'::jsonb,
+  active_prize_id text,
+  updated_at timestamptz not null default now()
+);
+
+insert into public.raffle_state (id) values ('default') on conflict (id) do nothing;
+
+alter table public.raffle_state enable row level security;
+
+create policy "raffle_state_select_policy" on public.raffle_state
+  for select using (true);
+create policy "raffle_state_insert_policy" on public.raffle_state
+  for insert with check (true);
+create policy "raffle_state_update_policy" on public.raffle_state
+  for update using (true);
+
