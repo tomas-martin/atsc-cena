@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, CheckCircle2, Dices, Eye, EyeOff, Gift,
   Maximize2, Minimize2, RefreshCw, SlidersHorizontal,
-  Sparkles, Ticket, Trophy, Users, Volume2, VolumeX
+  Sparkles, Trophy, Users, Volume2, VolumeX
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import ClubLogo from './ClubLogo'
@@ -792,26 +792,6 @@ export default function RaffleProjectorPage({
           </div>
         </section>
       </main>
-
-      {/* Tira inferior de últimos ganadores */}
-      {winnersHistory.length > 0 && (
-        <footer className="projector-winners-strip">
-          <div className="proj-winners-label">
-            <Trophy size={16} /> Últimos Ganadores ({winnersHistory.length}):
-          </div>
-          {winnersHistory.slice(0, 8).map(w => (
-            <div key={w.id} className="proj-winner-chip">
-              <Ticket size={14} color="#fbbf24" />
-              <strong>{w.prizeName}:</strong>
-              <span>
-                {w.participant.role === 'jugador' ? '⚽ Jugador' : `#${w.participant.ticketNumber}`} ·{' '}
-                {w.participant.displayName || w.participant.ticket.attendee_name}
-              </span>
-              <small>({w.categoryName || 'General'})</small>
-            </div>
-          ))}
-        </footer>
-      )}
     </div>
   )
 }
