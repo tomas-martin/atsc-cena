@@ -480,18 +480,6 @@ export default function RaffleProjectorPage({
     )
   }
 
-  const activeCategoryLabel =
-    selectedCategories.length === 0
-      ? 'Todas las Categorías'
-      : selectedCategories.map(c => (c === 'fisica' ? 'Talonario Físico' : c)).join(' + ')
-
-  const activeRoleLabel =
-    roleFilter === 'acompanante'
-      ? 'Acompañantes'
-      : roleFilter === 'jugador'
-      ? 'Jugadores'
-      : 'Jugadores y Acompañantes'
-
   const displayPrizeTitle =
     customPrizeName.trim() || activePrize?.title || `Gran Sorteo Cena 2026`
 
@@ -523,10 +511,6 @@ export default function RaffleProjectorPage({
           </div>
 
           <div className="projector-header-actions">
-            <div className="proj-pill-stat">
-              <span>🎰 En el bombo: {eligibleParticipants.length}</span>
-            </div>
-
             <button
               type="button"
               className="proj-btn"
@@ -680,18 +664,6 @@ export default function RaffleProjectorPage({
         <section
           className={`proj-arena-card ${isRolling ? 'is-rolling' : ''} ${currentWinner && !isRolling ? 'has-winner' : ''}`}
         >
-          <div className="proj-active-filters">
-            <span className="proj-filter-badge">
-              🏷️ <strong>{activeCategoryLabel}</strong>
-            </span>
-            <span className="proj-filter-badge">
-              👥 <strong>{activeRoleLabel}</strong>
-            </span>
-            <span className="proj-filter-badge">
-              🎰 En el bombo: <strong>{eligibleParticipants.length}</strong>
-            </span>
-          </div>
-
           <div className="proj-stage-status">
             {isRolling
               ? '⚡ SORTEANDO EN VIVO ⚡'
